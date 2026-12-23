@@ -4,14 +4,20 @@
 
 ## 1. 项目定位
 
-`wuyou-answer-agent` 是一个**本地部署的 AI 智能客服 Agent**，为微小企业的**微信服务号在线客服**与**网站在线咨询**提供统一应答能力。
+`wuyou-answer-agent` 是一个**本地部署的 AI 智能客服 Agent**。长期规划为微小企业的**微信服务号在线客服**与**网站在线咨询**提供统一应答能力。
+
+> **当前实施阶段仅做「网站在线咨询」（`channel="web"`）**。微信服务号咨询属于后续阶段，
+> 代码中只保留口子：`src/wuyou_answer_agent/wechat/` 占位包、`schemas.Query.channel` 中的
+> `"wechat"` 取值、`api/app.py` 的挂载点注释；**不注册 `/wechat` 路由、不保留 `WX_*` 配置、
+> 不实现微信协议逻辑**，除非用户明确提出进入微信接入阶段。
 
 - 模型层：本地 Ollama / OpenAI 兼容网关上的 DeepSeek 系列模型
 - 编排层：LangChain + LangGraph（RAG 知识库 + 多轮会话 + 工具调用）
-- 服务层：FastAPI 网关，同时暴露微信回调端点和网站聊天 API
+- 服务层：FastAPI 网关，当前暴露网站聊天 API、健康检查与管理入口
 - 数据层：Qdrant（向量库）、Redis（会话与缓存）、PostgreSQL + SQLAlchemy + Alembic（持久化）
 
-当前处于**骨架阶段**：`src/wuyou_answer_agent/__init__.py` 仍是 `uv init` 生成的占位 `main()`，业务代码尚未实现。不要假设已有模块存在，改动前先确认实际文件。
+当前已完成 M0 骨架与 Redis 连接封装；网站回答接口、RAG 链、Agent 编排等为 M2 待实现，
+源码中以 `NotImplementedError` / `501` / `TODO` 标记。改动前先确认实际文件，不要假设某个模块已实现。
 
 ## 2. 技术栈与版本注意（重要）
 
@@ -36,7 +42,8 @@ uv run uvicorn wuyou_answer_agent.main:app --reload   # 启动服务（建立入
 ## 4. 目录与代码约定
 
 ```
-src/wuyou_answer_agent/   # 包源码；按职责拆分 config / api / wechat / rag / agent / db 等模块
+src/wuyou_answer_agent/   # 包源码；按职责拆分 config / api / rag / agent / db / observability 等模块
+src/wuyou_answer_agent/wechat/  # 微信渠道占位包（后续阶段实现，当前不含业务代码）
 tests/                     # pytest 仅识别 test_*.py 或 *_test.py
 .env.example              # 可提交的环境变量模板，新增变量必须同步更新此文件
 .env                      # 真实密钥，严禁提交、严禁在日志或代码中打印
@@ -45,7 +52,8 @@ tests/                     # pytest 仅识别 test_*.py 或 *_test.py
 - 使用 `pydantic-settings` 做配置管理，所有配置从环境变量 / `.env` 读取，**禁止硬编码密钥、AppID、AppSecret、数据库口令**
 - 公开函数与类写类型注解；异步 I/O 用 `async/await`，阻塞调用（如本地模型推理）丢线程池避免阻塞事件循环
 - 日志用 `structlog`，结构化输出；异常捕获不要裸 `except:`，必要时保留 `# noqa` 说明理由
-- 注释和文档字符串使用中文，风格参考 `test/ollama-test.py`
+- 注释和文档字符串使用中文，风格参考 `tests/ollama-test.py`
+- 需求与架构以 `docs/PRD.md`、`docs/ARCHITECTURE.md` 为准；改动接口契约或架构决策时同步更新这两份文档
 
 ## 5. 环境与已知坑（务必遵守）
 
@@ -56,7 +64,10 @@ tests/                     # pytest 仅识别 test_*.py 或 *_test.py
 3. **推理超时**：DeepSeek reasoning 类模型首次加载较慢，推理超时默认给到 120s，不要用短超时误判服务不可用。
 4. `tests/ollama-test.py` 是**手动连通性脚本**（文件名含连字符，pytest 不会自动收集），用于验证模型在线、模型名存在、真实推理三步；上方保留了大段注释掉的旧实现，改动时注意区分。
 
-## 6. 微信服务号接入的业务约束（不可违背）
+## 6. 微信服务号接入的业务约束（后续阶段；当前不实现，届时不可违背）
+
+> 当前阶段只做网站渠道，以下规则仅作为后续接入微信服务号时的实现清单，
+> 不要因此在当前阶段新增微信代码、路由或配置。
 
 这些是微信平台硬规则，写微信网关代码时必须落实：
 
@@ -73,6 +84,27 @@ tests/                     # pytest 仅识别 test_*.py 或 *_test.py
 ## 7. 开发规范
 
 - 每次改动后跑 `uv run ruff check .` 与 `uv run pytest`；新增核心逻辑补单元测试
+- 当前阶段聚焦网站在线咨询；不要主动恢复或新增微信实现、`/wechat` 路由与 `WX_*` 配置
 - 涉及 `.env.example`、接口契约或架构决策的变更，同步更新本文件
 - 不要提交 `.env`、`.venv`、`.idea/`、`.codeartsdoer/` 及任何真实密钥
 - 回复用户时使用简体中文，描述改动时给出具体文件路径与验证结果
+
+
+
+
+
+## 注释与文档规范
+
+- 新增或修改的函数、类、导出 API 必须有文档注释，格式遵循语言惯例：
+  TS/JS 用 JSDoc，Python 用 docstring，Go 用 godoc，Rust 用 rustdoc。
+- 文档注释至少说明：用途与行为、参数含义和约束（类型、单位、范围、是否可为空）、
+  返回值、可能抛出的异常/错误、重要副作用。不要只复述函数名。
+- 复杂逻辑必须注释“为什么”：算法思路、边界条件、状态机、并发/重试、
+  权限校验、兼容性 workaround、关键不变量。自明的代码不逐行注释。
+- 注释用中文，标识符和通用术语保留英文；与文件现有注释风格保持一致。
+- 修改代码时同步更新相关注释；删除过时或错误的注释，不写与代码矛盾的内容。
+- 不确定的意图不要编造；未完成处用 `TODO(原因/责任人): ...` 标明。
+- 禁止无信息注释，例如 `i++ // i 加 1`。
+  要解释意图，例如“金额以分为单位，避免浮点误差”。
+- 任务完成前自查：本次 diff 中所有新增/修改的公开 API 和复杂逻辑，
+  都已有准确的文档注释或解释性注释。
