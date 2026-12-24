@@ -13,7 +13,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -103,6 +103,28 @@ class Settings(BaseSettings):
     """LangSmith 项目名。"""
 
     # ------------------------------------------------------------------
+    # Embedding 向量化（S1-03，架构 ADR A9）
+    # 统一走 OpenAI 兼容 `/embeddings` 接口；默认复用 OLLAMA 模型入口，
+    # 独立 embedding 服务可通过 EMBEDDING_BASE_URL / EMBEDDING_API_KEY 覆盖。
+    # ------------------------------------------------------------------
+    embedding_model: str = Field(default="nomic-embed-text", min_length=1)
+    """Embedding 模型名，默认 `nomic-embed-text`（输出 768 维向量）。"""
+
+    embedding_base_url: str = ""
+    """OpenAI 兼容 embedding 服务基础地址。
+
+    留空时复用 `OLLAMA_BASE_URL`；可填服务根地址（如 `http://localhost:11434`）
+    或已带 `/v1` 的地址，最终由 `embedding_api_base_url` 统一补全 `/v1`。
+    指向独立服务时需另行配置 `EMBEDDING_API_KEY`（不复用生成模型网关密钥）。
+    """
+
+    embedding_api_key: SecretStr = SecretStr("")
+    """Embedding 服务 API Key；留空且未单独配置 `EMBEDDING_BASE_URL` 时复用 `OLLAMA_API_KEY`。"""
+
+    embedding_dim: int = Field(default=768, ge=1)
+    """向量维度，必须与 Qdrant collection 的 vector size 一致；默认 768（nomic-embed-text）。"""
+
+    # ------------------------------------------------------------------
     # Qdrant 向量库（知识库检索）
     # ------------------------------------------------------------------
     qdrant_url: str = "http://localhost:6333"
@@ -110,6 +132,24 @@ class Settings(BaseSettings):
 
     qdrant_api_key: SecretStr = SecretStr("")
     """Qdrant API Key，本地无鉴权部署可留空。"""
+
+    @field_validator("embedding_model")
+    @classmethod
+    def _validate_embedding_model(cls, value: str) -> str:
+        """校验并清理 embedding 模型名：去除首尾空白，禁止空字符串。"""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("EMBEDDING_MODEL 不能为空")
+        return cleaned
+
+    @field_validator("embedding_base_url")
+    @classmethod
+    def _validate_embedding_base_url(cls, value: str) -> str:
+        """校验 embedding 服务地址：允许为空，非空时必须是 http(s) 地址。"""
+        cleaned = value.strip()
+        if cleaned and not cleaned.startswith(("http://", "https://")):
+            raise ValueError("EMBEDDING_BASE_URL 必须以 http:// 或 https:// 开头")
+        return cleaned
 
     # ------------------------------------------------------------------
     # Redis（会话上下文、缓存与后续渠道共用的短期状态）
@@ -148,6 +188,35 @@ class Settings(BaseSettings):
         """
         base_url = self.ollama_base_url.rstrip("/")
         return base_url.endswith("/v1") or bool(self.ollama_api_key.get_secret_value())
+
+    @property
+    def embedding_api_base_url(self) -> str:
+        """返回实际使用的 OpenAI 兼容 embedding 接口基础地址（以 `/v1` 结尾）。
+
+        解析规则：
+        - 优先 `EMBEDDING_BASE_URL`，为空时回退 `OLLAMA_BASE_URL`；
+        - 去除末尾 `/`；若未以 `/v1` 结尾则补上 `/v1`
+          （本地 Ollama 的 OpenAI 兼容入口为 `/v1/embeddings`）。
+        """
+        base = (self.embedding_base_url or self.ollama_base_url).rstrip("/")
+        return base if base.endswith("/v1") else f"{base}/v1"
+
+    @property
+    def resolved_embedding_api_key(self) -> str:
+        """返回 embedding 接口实际使用的 API Key 明文（禁止写入日志）。
+
+        解析规则：
+        - 优先 `EMBEDDING_API_KEY`；
+        - 未单独配置 `EMBEDDING_BASE_URL`（即复用 OLLAMA 入口）时回退 `OLLAMA_API_KEY`；
+        - 独立配置了 `EMBEDDING_BASE_URL` 且未填 `EMBEDDING_API_KEY` 时返回空字符串，
+          避免把生成模型网关的密钥发送给其它主机。
+        """
+        key = self.embedding_api_key.get_secret_value()
+        if key:
+            return key
+        if not self.embedding_base_url:
+            return self.ollama_api_key.get_secret_value()
+        return ""
 
 
 @lru_cache(maxsize=1)

@@ -267,7 +267,7 @@ flowchart LR
 
 ```
 请先阅读 CLAUDE.md、docs/TASKS-STAGE-1.md、docs/ARCHITECTURE.md 与 docs/PRD.md，
-然后完成 docs/TASKS-STAGE-1.md 中的任务 S1-02（模型客户端封装）。
+然后完成 docs/TASKS-STAGE-1.md 中的任务 S1-04~S1-05。
 
 要求：
 - 只改动该任务「主要文件」列出的文件，不改动其他任务的实现；

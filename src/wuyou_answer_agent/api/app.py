@@ -13,14 +13,18 @@ from fastapi import FastAPI
 
 from wuyou_answer_agent.api import admin, chat, health
 from wuyou_answer_agent.config import get_settings
+from wuyou_answer_agent.observability.logging import configure_logging
 
 
 def create_app() -> FastAPI:
     """创建并装配 FastAPI 应用。
 
     拆成工厂函数便于测试中按需创建独立实例。
+    启动时按 `LOG_LEVEL` 初始化一次结构化日志（`configure_logging` 幂等，
+    多次创建应用不会重复配置）。
     """
     settings = get_settings()
+    configure_logging(settings.log_level)
     app = FastAPI(title=settings.app_name, debug=settings.debug)
 
     # 健康检查：供 Nginx / 隧道做存活探测

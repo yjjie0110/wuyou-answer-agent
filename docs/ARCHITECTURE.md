@@ -200,6 +200,7 @@ sequenceDiagram
 | A6 | **统一 `Query` 抽象隔离渠道差异** | 两个渠道复用同一条 AI 链，知识库只维护一份 | 需在 `wechat` 层做 XML/OpenID 到统一模型的转换 |
 | A7 | **`pydantic-settings` 单一配置源** | 密钥不硬编码，`.env.example` 可作为契约文档 | 新增配置必须同步模板与本文档第 8 节 |
 | A8 | **推理超时默认 120 秒、失败走兜底话术** | DeepSeek reasoning 类模型首次加载慢 | 用户体验依赖兜底话术质量 |
+| A9 | **Embedding 统一走 OpenAI 兼容 `/embeddings` 接口（S1-03 定案）**：默认复用 `OLLAMA_BASE_URL` / `OLLAMA_API_KEY`，模型默认 `nomic-embed-text`（768 维）；独立 embedding 服务可用 `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` 覆盖，维度由 `EMBEDDING_DIM` 显式声明 | 与生成模型入口一致，网关与本地 Ollama 均提供 OpenAI 兼容接口，无需再引入一套 embedding SDK；维度显式配置便于与 Qdrant collection 对齐 | 更换 embedding 模型必须同步修改 `EMBEDDING_DIM` 并重建 Qdrant collection，否则写入/检索维度不匹配 |
 
 ## 6. 接口契约
 
@@ -233,6 +234,7 @@ class Query:
     user_id: str
     text: str
     session_id: str
+
 
 @dataclass(frozen=True)
 class Answer:
@@ -280,10 +282,16 @@ class Answer:
 | 应用 | `APP_NAME`, `APP_ENV`, `APP_HOST`, `APP_PORT`, `DEBUG`, `LOG_LEVEL` |
 | OpenAI 兼容 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` |
 | Ollama / 网关 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_API_KEY` |
+| Embedding（ADR A9） | `EMBEDDING_MODEL`, `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`, `EMBEDDING_DIM` |
 | 追踪 | `LANGCHAIN_TRACING_V2`, `LANGCHAIN_API_KEY`, `LANGCHAIN_PROJECT` |
 | 向量库 / 缓存 / 库 | `QDRANT_URL`, `QDRANT_API_KEY`, `REDIS_URL`, `DATABASE_URL` |
 
-**实现时需补充**（新增必须同步 `.env.example`）：
+Embedding 配置说明：
+- 默认复用 `OLLAMA_BASE_URL` 与 `OLLAMA_API_KEY`，请求其 OpenAI 兼容 `/v1/embeddings` 接口；
+- `EMBEDDING_BASE_URL` 指向独立服务时不自动复用 `OLLAMA_API_KEY`，需单独配置 `EMBEDDING_API_KEY`；
+- `EMBEDDING_DIM` 必须与 Qdrant collection 的 vector size 一致（默认 `nomic-embed-text` 为 768）。
+
+**已补充到 `Settings` 的变量**（新增必须同步 `.env.example`）：
 
 | 变量 | 用途 |
 |---|---|
